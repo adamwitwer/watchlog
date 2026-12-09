@@ -169,6 +169,9 @@ class Collector:
     def __init__(self):
         self.tracker = Tracker()
         self.publish_timer = None
+        # Whether the device has answered during the current session. run()
+        # reads it to decide how long to wait before reconnecting.
+        self.answered = False
 
     def _heartbeat(self):
         """Record that the Apple TV answered.
@@ -180,6 +183,7 @@ class Collector:
         read green on the admin page for fifty hours while the listener heard
         nothing. A heartbeat that can be earned without the device is not one.
         """
+        self.answered = True
         try:
             db.set_meta(config.META_APPLETV_OK,
                         datetime.now(timezone.utc).isoformat())
@@ -350,16 +354,30 @@ class Collector:
         raise _Disconnected("device connection ended")
 
     async def run(self):
+        """Hold a session open, and reconnect when it ends.
+
+        The delay doubles while the Apple TV can't be reached at all, and drops
+        back to the minimum after any session in which it answered. A session
+        never returns normally: it always ends by raising. So this used to reset
+        the delay in an `else` branch that never ran. Each reconnect doubled it,
+        so from the sixth one on it stayed at five minutes. Between October and
+        December, 22 reconnects waited the full five minutes, and the listener
+        heard nothing that started during that wait.
+        """
         backoff = RECONNECT_MIN
         while True:
+            self.answered = False
+            reason = "session ended"
             try:
                 await self.session()
             except _Disconnected as exc:
-                log.info("%s; reconnecting in %ss", exc, backoff)
+                reason = str(exc)
             except Exception:
-                log.exception("session failed; reconnecting in %ss", backoff)
-            else:
+                log.exception("session failed")
+                reason = "session failed"
+            if self.answered:
                 backoff = RECONNECT_MIN
+            log.info("%s; reconnecting in %ss", reason, backoff)
             self.tracker.reset()
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, RECONNECT_MAX)

@@ -252,7 +252,9 @@ silent when idle. Most of them have failed silently at least once.
   to answer itself — listing its apps, about 30ms — asked every five minutes, and on the
   very next tick after a miss. Three misses and the connection is rebuilt. The two failure
   counts are kept apart, so a cached poll succeeding can never cancel out a device that
-  isn't replying.
+  isn't replying. Each rebuild used to cost five minutes of deafness, because the wait
+  before reconnecting never reset. Now it drops back to ten seconds after any session in
+  which the device answered, and grows only while it can't be reached.
 - **The Apple TV listener** has also heard a viewing and thrown it away. Its dedup key is
   the show and the night, and the night came from `night_of()`, whose 4am cutoff is UTC:
   11pm local in winter. A show finished at 11:27pm one evening and again at 9:50pm the

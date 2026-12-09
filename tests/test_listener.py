@@ -208,5 +208,77 @@ check("...and the old behaviour stands in, rather than a permanent false alarm",
       reason is None and heartbeat() is not None)
 
 
+# --- reconnecting ------------------------------------------------------------
+#
+# The delay before reconnecting used to reset only when a session returned
+# normally, which no session ever does. It doubled on every drop and stayed at
+# five minutes from the sixth one on, even after a session in which the device
+# had been answering.
+
+print("\nreconnecting")
+
+
+class Done(BaseException):
+    """Ends run(), which otherwise reconnects forever and catches Exception."""
+
+
+class Clock:
+    """asyncio as the listener sees it, but sleep() records the delay and skips it."""
+
+    def __init__(self, stop_after):
+        self.slept = []
+        self.stop_after = stop_after
+
+    def __getattr__(self, name):
+        return getattr(asyncio, name)
+
+    async def sleep(self, seconds):
+        self.slept.append(seconds)
+        if len(self.slept) >= self.stop_after:
+            raise Done
+        await asyncio.sleep(0)
+
+
+def reconnect_delays(sessions):
+    """The delay run() waits after each of `sessions`: an Atv, or None for not found."""
+    pending = list(sessions)
+
+    async def scan(loop, identifier=None, timeout=None):
+        atv = pending.pop(0)
+        if atv is None:
+            return []
+        appletv.pyatv.connect = lambda conf, loop: _ready(atv)
+        return [Conf()]
+
+    async def _ready(atv):
+        return atv
+
+    appletv.pyatv.scan = scan
+    clock = Clock(stop_after=len(sessions))
+    real, appletv.asyncio = appletv.asyncio, clock
+    try:
+        asyncio.run(appletv.Collector().run())
+    except Done:
+        pass
+    finally:
+        appletv.asyncio = real
+    return clock.slept
+
+
+MIN, MAX = appletv.RECONNECT_MIN, appletv.RECONNECT_MAX
+delays = reconnect_delays([None, None, None,
+                           Atv(["yes", "hang"]),   # answered, then went quiet
+                           Atv(["hang"])])         # connected, never answered
+check("the delay grows while the Apple TV can't be found",
+      delays[:3] == [MIN, 2 * MIN, 4 * MIN])
+check("and starts over after a session in which it answered",
+      delays[3] == MIN)
+check("but not after one in which it never did", delays[4] == 2 * MIN)
+
+delays = reconnect_delays([None] * 8)
+check("an Apple TV that stays gone is retried no more often than the cap",
+      delays[-1] == MAX and max(delays) == MAX)
+
+
 print(f"\n{'ALL PASS' if not failures else str(len(failures)) + ' FAILED: ' + ', '.join(failures)}")
 sys.exit(1 if failures else 0)
