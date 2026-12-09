@@ -29,13 +29,23 @@ from pyatv.const import DeviceState, FeatureName, FeatureState, Protocol
 from pyatv.interface import DeviceListener, PushListener
 
 from . import config, db, enrich, publish, render
-from .grouping import night_of, normalize
+from .grouping import local_night_of, normalize
 
 log = logging.getLogger("watchlog.appletv")
 
 RECONNECT_MIN = 10
 RECONNECT_MAX = 300
 PUBLISH_DEBOUNCE_SECONDS = 60
+
+
+def dedup_key(title, watched_at):
+    """One key per show per evening, since the Apple TV gives no episode numbers.
+
+    The evening is the local one, cut at 4am -- not night_of(), whose cutoff
+    falls at 11pm in winter and once made a late Sunday and the following
+    Monday the same night, dropping Monday's viewing as a duplicate.
+    """
+    return f"{normalize(title)}|appletv|{local_night_of(watched_at)}"
 
 
 class Tracker:
@@ -103,10 +113,6 @@ class Tracker:
     @staticmethod
     def _event(title, service):
         watched_at = datetime.now(timezone.utc).isoformat()
-        # The Apple TV gives no episode numbers, so an episode-level dedup key is
-        # impossible. Including the night keeps two plays on one evening together
-        # while still letting the same show appear on consecutive nights.
-        night = night_of(watched_at)
         return {
             "watched_at": watched_at,
             "source": "appletv",
@@ -121,7 +127,9 @@ class Tracker:
             "episode": None,
             "imdb_id": None,
             "tmdb_id": None,
-            "dedup_key": f"{normalize(title)}|appletv|{night}",
+            # Keeps two plays on one evening together while letting the same
+            # show appear on consecutive evenings.
+            "dedup_key": dedup_key(title, watched_at),
             "hidden": 0,
             "raw": None,
         }

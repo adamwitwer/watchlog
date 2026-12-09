@@ -39,8 +39,29 @@ def normalize(title):
 
 
 def night_of(watched_at):
-    """The date an event belongs to, with the day rolling over at 4am."""
+    """The date an event belongs to, with the day rolling over at 4am.
+
+    4am *UTC*, which is midnight local in summer and 11pm in winter: miniPRD
+    item 11, left open on purpose, because fixing it re-dates entries on the
+    page. Fine for grouping, where it only decides which day a line is filed
+    under. Not fine for anything that uses the night to tell two viewings
+    apart -- that is local_night_of() below.
+    """
     moment = datetime.fromisoformat(watched_at.replace("Z", "+00:00"))
+    return (moment - timedelta(hours=NIGHT_ROLLOVER_HOUR)).date()
+
+
+def local_night_of(watched_at):
+    """The evening an event belongs to, rolling over at 4am local time.
+
+    For the Apple TV dedup key, which is the show and the night and nothing
+    else. Built from night_of(), a show finished at 11:27pm on a Sunday in
+    December filed under Monday, and the same show the next evening got the
+    same key 22 hours later -- inside the 48-hour dedup window, so the second
+    night was thrown away as a duplicate. A cutoff that lands in the evening
+    turns any late finish into a claim on the next night.
+    """
+    moment = datetime.fromisoformat(watched_at.replace("Z", "+00:00")).astimezone()
     return (moment - timedelta(hours=NIGHT_ROLLOVER_HOUR)).date()
 
 

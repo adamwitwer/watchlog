@@ -231,6 +231,8 @@ RISKS AND OPEN QUESTIONS
     of Aug 28 and is filed under Aug 29. Fixing it means converting to local time
     before subtracting, and it would re-date some existing entries on the page, so
     it is Adam's call. Manual entries are unaffected: they are anchored at 9pm local.
+    Still open for the page (see 37): measured 2026-12-08, the full fix re-dates 88 of
+    326 entries, and Adam chose again to leave them.
 
 12. PAGE_LIMIT removed 2026-09-04 -- the page now shows everything. The worry was file
     size; the measurement said otherwise. 150 entries were 89KB raw and 9.3KB gzipped,
@@ -766,3 +768,19 @@ RISKS AND OPEN QUESTIONS
     move the duplicate E7 back to its original night, both plays landed in one entry and
     the episode title printed twice. The episode range already collapses duplicates to
     "E7"; the titles now do too.
+
+37. The Apple TV dedup key uses the local night. Found 2026-12-08, when an evening of one
+    Apple TV+ show was missing from the page. The listener had heard it and logged
+    `duplicate, ignored`. The key is show|appletv|night, and the night came from
+    night_of(), whose 4am UTC cutoff is 11pm local in standard time. The show had finished
+    at 11:27pm the evening before, which filed under the next day, so the next evening's
+    viewing carried the same key 22 hours later and fell inside the 48-hour window.
+
+    Item 11 used to be a question of which day a line is filed under. Through this key it
+    lost a viewing. Adam was offered the full fix (local 4am everywhere, re-dating 88 of
+    326 entries) or a narrow one, and chose narrow: only the key moves to
+    local_night_of(). Grouping, stats, lead-ins and every printed date still use
+    night_of(), and nothing on the page moved.
+
+    Existing keys were left as written. An old key can only collide with a new one inside
+    48 hours, and the newest was already past the night it named when this shipped.

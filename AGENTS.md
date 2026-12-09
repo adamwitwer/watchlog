@@ -29,6 +29,11 @@ before widening `is_local`.
   `remote_addr` being the real peer. waitress logs no per-request access lines (the
   development server did); the app's own lines, such as `recorded …` and `refused …`, are the
   ones to grep.
+- **`night_of()` cuts at 4am UTC, which is 11pm local in winter** (miniPRD 11, left open on
+  purpose: the full fix re-dates entries). Use it for grouping only. Anything that tells two
+  viewings apart by their night, like the Apple TV dedup key, uses `local_night_of()`.
+  Otherwise a late finish takes the next evening's key and the next evening gets dropped
+  (miniPRD 37).
 - **Test "outside" with real public addresses.** Python's `ipaddress` counts the
   documentation ranges (203.0.113.0/24 and friends) as private, so a test that uses one as
   an internet caller passes for the wrong reason. `tests/test_lan.py` caught exactly that.

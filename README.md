@@ -253,6 +253,12 @@ silent when idle. Most of them have failed silently at least once.
   very next tick after a miss. Three misses and the connection is rebuilt. The two failure
   counts are kept apart, so a cached poll succeeding can never cancel out a device that
   isn't replying.
+- **The Apple TV listener** has also heard a viewing and thrown it away. Its dedup key is
+  the show and the night, and the night came from `night_of()`, whose 4am cutoff is UTC:
+  11pm local in winter. A show finished at 11:27pm one evening and again at 9:50pm the
+  next got the same key 22 hours apart, inside the 48-hour window, and the second was
+  logged as `duplicate, ignored`. The key now uses `local_night_of()`. A dropped viewing
+  shows up only in the listener's log, so check there first when a whole evening is missing.
 - **Publishing** can fail on its own. Three of `push()`'s four callers catch the
   exception and carry on — only reconcile lets it propagate — so a web host that had
   stopped accepting the file would leave everything on the Pi looking perfect while the
