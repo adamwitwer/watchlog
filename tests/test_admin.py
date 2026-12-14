@@ -196,6 +196,112 @@ client.post("/edit", data={"id": str(moved_id), "season": "4", "episode": "5",
 check("and it can be put back", str(night_of(rows(SHOW)[0]["watched_at"])) == DAY)
 
 
+# --- an Apple TV evening, filled in by hand -----------------------------------
+# The device logs a show and a time, once per evening. Typing in its numbers
+# should bring the episode's title with them, and a second episode typed in for
+# that evening has to land beside the device's row: in winter, night_of() cuts
+# at 11pm local, so a 9pm entry and an 11:30pm finish fell either side of it and
+# the evening printed as two lines with the later episode on top.
+
+from datetime import timezone                                     # noqa: E402
+from watchlog.grouping import group, local_night_of               # noqa: E402
+
+
+def event(event_id):
+    with db.connect() as conn:
+        return conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+
+
+def moment(iso):
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
+def device_row(title, watched_at, imdb_id):
+    return db.insert_event({
+        "watched_at": watched_at, "source": "appletv", "service": "Apple TV",
+        "media_type": "episode", "title": title, "episode_title": None,
+        "year": None, "season": None, "episode": None, "imdb_id": imdb_id,
+        "tmdb_id": None, "hidden": 0, "raw": None,
+        "dedup_key": f"{title.lower()}|appletv|{local_night_of(watched_at)}",
+    })
+
+
+LATE, LATE_DAY = "Late Show", "2025-12-07"
+late_finish = (datetime(2025, 12, 7, 23, 30, 57).astimezone()
+               .astimezone(timezone.utc).isoformat())
+device_id = device_row(LATE, late_finish, "tt-late")
+EPISODE_NAMES.update({("tt-late", 1, 3): "The Third", ("tt-late", 1, 4): "The Fourth",
+                      ("tt-late", 1, 5): "The Fifth"})
+
+published.clear()
+client.post("/edit", data={"id": device_id, "season": "1", "episode": "4",
+                           "episode_title": ""})
+check("numbers typed into an Apple TV entry bring its title with them",
+      event(device_id)["episode_title"] == "The Fourth")
+check("...and the page is republished with it", published == ["render", "push"])
+
+client.post("/edit", data={"id": device_id, "season": "1", "episode": "4",
+                           "episode_title": "Typed Over"})
+check("a title typed in wins over TMDb's", event(device_id)["episode_title"] == "Typed Over")
+
+client.post("/edit", data={"id": device_id, "season": "1", "episode": "9",
+                           "episode_title": ""})
+check("when TMDb has no title the field stays empty and the numbers still save",
+      event(device_id)["episode_title"] is None and event(device_id)["episode"] == 9)
+
+client.post("/edit", data={"id": device_id, "season": "1", "episode": "4",
+                           "episode_title": ""})
+check("clearing the field looks it up again",
+      event(device_id)["episode_title"] == "The Fourth")
+
+client.post("/add", data={"title": LATE, "service": "Apple TV", "date": LATE_DAY,
+                          "media_type": "episode", "season": "1", "episode": "3"})
+third = next(r for r in rows(LATE) if r["episode"] == 3)
+check("an episode added by hand gets its title looked up too",
+      third["episode_title"] == "The Third")
+check("an earlier episode goes just before the evening's Apple TV entry",
+      moment(third["watched_at"]) < moment(late_finish))
+check("...in the same night as it, not at 9pm",
+      night_of(third["watched_at"]) == night_of(late_finish)
+      and moment(third["watched_at"]).astimezone().hour == 23)
+
+client.post("/add", data={"title": LATE, "service": "Apple TV", "date": LATE_DAY,
+                          "media_type": "episode", "season": "1", "episode": "5",
+                          "episode_title": "Mine"})
+fifth = next(r for r in rows(LATE) if r["episode"] == 5)
+check("a later episode goes just after it",
+      moment(fifth["watched_at"]) > moment(late_finish)
+      and night_of(fifth["watched_at"]) == night_of(late_finish))
+check("...keeping the title that was typed", fifth["episode_title"] == "Mine")
+
+evening = [e for e in group(db.visible_events()) if e["title"] == LATE]
+check("the evening prints as one line, in episode order",
+      len(evening) == 1 and evening[0]["detail"] == "S1 E3-E5"
+      and evening[0]["episode_names"] == "The Third · The Fourth · Mine")
+
+# A neighbour a few seconds past the cut: a minute before it is the night before,
+# so the new episode takes the neighbour's own time rather than split the evening.
+EDGE = "Edge Show"
+edge_time = datetime(2025, 12, 14, 4, 0, 30, tzinfo=timezone.utc).isoformat()
+edge_id = device_row(EDGE, edge_time, None)
+client.post("/edit", data={"id": edge_id, "season": "2", "episode": "2"})
+client.post("/add", data={"title": EDGE, "service": "Apple TV",
+                          "date": str(local_night_of(edge_time)),
+                          "media_type": "episode", "season": "2", "episode": "1"})
+first = next(r for r in rows(EDGE) if r["episode"] == 1)
+check("an entry beside one at the cut does not cross it",
+      night_of(first["watched_at"]) == night_of(edge_time))
+check("a show with no IMDb id saves without a title rather than failing",
+      first["episode_title"] is None and event(edge_id)["episode_title"] is None)
+
+client.post("/add", data={"title": "Lone Show", "service": "Apple TV",
+                          "date": "2025-12-09", "media_type": "episode",
+                          "season": "1", "episode": "1"})
+lone = moment(rows("Lone Show")[0]["watched_at"]).astimezone()
+check("with nothing of the show that evening, 9pm stands",
+      (lone.hour, lone.minute) == (21, 0) and str(lone.date()) == "2025-12-09")
+
+
 # --- health ----------------------------------------------------------------
 # Four moving parts, every one of them silent when it is working. These lines
 # are the only thing that separates healthy from dead.

@@ -205,8 +205,12 @@ Tailnet, so a stray port forward or UPnP mapping exposes nothing. It can:
 - **edit** the date, season, episode and episode title on any entry backed by a single
   event, which is every Apple TV entry, because the device reports none of them. Moving
   the date keeps the clock time: a play recorded late in the evening must not be dropped
-  across the 4am rollover and filed under the wrong night
-- **add** an entry outright, resolving the IMDb link and year from the title
+  across the 4am rollover and filed under the wrong night. Leave the episode title blank
+  and it is looked up from TMDb by the numbers; anything typed wins
+- **add** an entry outright, resolving the IMDb link and year from the title, and the
+  episode title too when it is left blank. A hand-added entry sits at 9pm on its date,
+  unless the show already has an entry that evening: then it goes a minute before or after
+  that one, by episode number, so the two share a line (miniPRD 38)
 - **log the next episode** — every episode entry has a link that opens the add form already
   filled in: the show, the service it was last watched on, the episode after the highest
   one logged (rolling into the next season when TMDb says the last one is over), and that

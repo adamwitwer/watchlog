@@ -230,7 +230,8 @@ RISKS AND OPEN QUESTIONS
     Real example: "Batman: Knightfall" watched 00:13 on Aug 29 belongs to the night
     of Aug 28 and is filed under Aug 29. Fixing it means converting to local time
     before subtracting, and it would re-date some existing entries on the page, so
-    it is Adam's call. Manual entries are unaffected: they are anchored at 9pm local.
+    it is Adam's call. Manual entries are unaffected: they are anchored at 9pm local
+    (though see 38: one beside a late Apple TV finish was not).
     Still open for the page (see 37): measured 2026-12-08, the full fix re-dates 88 of
     326 entries, and Adam chose again to leave them.
 
@@ -784,3 +785,26 @@ RISKS AND OPEN QUESTIONS
 
     Existing keys were left as written. An old key can only collide with a new one inside
     48 hours, and the newest was already past the night it named when this shipped.
+
+38. A hand-added episode goes beside that evening's entry, and blank episode titles are
+    looked up. Found 2026-12-14: an evening of two episodes of an Apple TV+ show printed
+    as two lines, the later episode on top. The Apple TV logs one row per show per
+    evening, so the second episode was typed in, and the add form put it at 9pm. The
+    device's row finished at 11:30pm, past night_of()'s 4am UTC cut (11pm local in
+    winter): two groups, sorted newest first. The listener log also showed which was
+    which. The device first saw the show at 11:20, already 71% in, so its row was the
+    evening's last episode, and the labels on the two rows had been typed the wrong way
+    round.
+
+    Fixed by hand on the Pi (row times and labels swapped, a backup taken first)
+    and in the add form: an episode of a show that already has an entry that local
+    evening goes a minute before the first of them if its number is lower than all of
+    theirs, else a minute after the last, and takes the neighbour's exact time if a
+    minute would cross the cut. Grouping then orders the night by episode number. Again
+    the narrow fix: nothing already on the page moves, and night_of() stays as it is.
+
+    Adam asked at the same time for the episode title to follow from the numbers on
+    Apple TV entries. Save or Add with season and episode filled in and the title blank,
+    and it is looked up from TMDb, by the IMDb id any row of the show carries. Plex rows
+    always arrive with titles, so in practice this is the Apple TV and hand-typed
+    entries. A lookup that fails leaves the field empty, as before.

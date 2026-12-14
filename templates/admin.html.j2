@@ -219,7 +219,7 @@
           <input class="num" type="number" min="0" step="1" name="episode"
                  value="{{ prefill.episode if prefill and prefill.episode is not none else '' }}">
           <input class="wide" type="text" name="episode_title" maxlength="200"
-                 placeholder="Episode title (optional)"
+                 placeholder="Episode title (blank: looked up)"
                  value="{{ prefill.episode_title or '' if prefill else '' }}">
           <button type="submit">Add</button>
         </div>
@@ -331,7 +331,7 @@
                    id="e{{ entry.editable['id'] }}" name="episode"
                    value="{{ entry.editable['episode'] if entry.editable['episode'] is not none }}">
             <input class="name" type="text" name="episode_title" maxlength="200"
-                   placeholder="Episode title"
+                   placeholder="Episode title (blank: looked up)"
                    value="{{ entry.editable['episode_title'] or '' }}">
             <button type="submit">Save</button>
           </div>

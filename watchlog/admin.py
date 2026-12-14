@@ -11,7 +11,8 @@ one hides the whole group.
 It also accepts season, episode and episode title by hand, because the Apple TV
 reports none of them: the device gives a series name and nothing else. Typing is
 the only way those entries get to parity with the Plex ones, and it is offered
-only for entries backed by a single event, which every Apple TV entry is.
+only for entries backed by a single event, which every Apple TV entry is. The
+numbers are the part only he knows; an episode title left blank is looked up.
 
 And it accepts whole entries by hand, for the platforms no sensor reaches --
 Netflix above all, which reports nothing at all from the Apple TV. This is a
@@ -22,14 +23,14 @@ fact adds no confirmation step to the automatic path.
 import hmac
 import logging
 import re
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 from flask import (Flask, make_response, redirect, render_template,
                    request, url_for)
 
 from . import config, db, enrich, lan, publish, render
-from .grouping import group, normalize
+from .grouping import group, local_night_of, night_of, normalize
 
 log = logging.getLogger("watchlog.admin")
 app = Flask(__name__, template_folder=str(config.ROOT / "templates"))
@@ -415,6 +416,36 @@ def _moved_to(existing_iso, date_text):
                        day=chosen.day).astimezone(timezone.utc).isoformat()
 
 
+def _show_imdb_id(title):
+    """The IMDb id the log holds for a series: the one most of its rows carry."""
+    key = normalize(title)
+    with db.connect() as conn:
+        ids = [r["imdb_id"] for r in conn.execute(
+                   "SELECT title, imdb_id FROM events "
+                   "WHERE media_type = 'episode' AND imdb_id IS NOT NULL")
+               if normalize(r["title"]) == key]
+    return max(set(ids), key=ids.count) if ids else None
+
+
+def _episode_title_from_tmdb(title, season, episode):
+    """The title of an episode saved with its numbers but not its name, or None.
+
+    The Apple TV reports neither, so every one of its entries used to mean
+    typing both. The numbers are the part only he knows; once they are in, the
+    name is TMDb's to supply, the way the next-episode link already supplies it.
+
+    Only ever asked for when the title field is blank, so anything typed wins,
+    and a wrong guess is corrected by typing over it. Clearing the field asks
+    again. The id comes from any row of the show rather than this one, so a
+    show the enricher resolved once is enough. Every failure is None and the
+    field stays empty, as it would have before.
+    """
+    if season is None or episode is None:
+        return None
+    imdb_id = _show_imdb_id(title)
+    return enrich.episode_name(imdb_id, season, episode) if imdb_id else None
+
+
 @app.post("/edit")
 def edit():
     if not _authorised():
@@ -425,7 +456,7 @@ def edit():
         season = _optional_int("season")
         episode = _optional_int("episode")
         with db.connect() as conn:
-            row = conn.execute("SELECT watched_at FROM events WHERE id = ?",
+            row = conn.execute("SELECT title, watched_at FROM events WHERE id = ?",
                                (event_id,)).fetchone()
         if not row:
             raise _BadField("no such entry")
@@ -436,6 +467,8 @@ def edit():
         return redirect(url_for("index", error=str(exc)))
 
     episode_title = (request.form.get("episode_title") or "").strip()[:200] or None
+    if episode_title is None:
+        episode_title = _episode_title_from_tmdb(row["title"], season, episode)
     db.update_details(event_id, season, episode, episode_title, watched_at)
     log.info("edited event %s: S%s E%s %r%s", event_id, season, episode,
              episode_title, f" moved to {watched_at[:10]}" if watched_at else "")
@@ -581,6 +614,8 @@ def match():
 # Manual entries are anchored at 9pm local on the chosen date. Any evening hour
 # would do; what matters is landing unambiguously inside that date's night, clear
 # of both midnight and the 4am rollover, so the entry files under the day typed in.
+# An episode of a show already logged that evening goes beside it instead:
+# _beside_that_evening() below.
 MANUAL_HOUR = 21
 
 
@@ -592,6 +627,56 @@ def _watched_at(date_text):
         raise _BadField("date must be a real date")
     local = datetime.combine(day, time(MANUAL_HOUR)).astimezone()
     return local.astimezone(timezone.utc).isoformat()
+
+
+# How far from that evening's entry a hand-added episode is put: enough to sort
+# before or after it, too little to claim anything about when it was watched,
+# which the 9pm anchor never did either.
+BESIDE = timedelta(minutes=1)
+
+
+def _moment(iso):
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
+def _beside_that_evening(title, anchor, season, episode):
+    """Where a hand-added episode goes when the show already has one that evening.
+
+    The Apple TV records one row per show per evening, so a second episode the
+    same night is typed in, and the device's row carries the time it really
+    finished. When that was 11:30pm, it was past night_of()'s cut, which is
+    11pm local in winter: the typed episode at 9pm and the device's row landed
+    in different groups, and the page printed the evening as two lines with the
+    later episode on top (miniPRD 38).
+
+    So it goes a minute before that evening's first entry of the show when its
+    number is lower than every numbered one there, and a minute after the last
+    otherwise. Either way it joins their group, which orders episodes by number.
+    If a minute would cross the cut, it takes the neighbour's time exactly.
+    With no entry of the show that evening, 9pm stands.
+    """
+    key = normalize(title)
+    evening = local_night_of(anchor)
+    with db.connect() as conn:
+        same = sorted(
+            (r for r in conn.execute(
+                "SELECT title, watched_at, season, episode FROM events "
+                "WHERE media_type = 'episode' AND hidden = 0")
+             if normalize(r["title"]) == key
+             and local_night_of(r["watched_at"]) == evening),
+            key=lambda r: _moment(r["watched_at"]),
+        )
+    if not same:
+        return anchor
+
+    numbered = [(r["season"], r["episode"]) for r in same
+                if r["season"] is not None and r["episode"] is not None]
+    earlier = (season is not None and episode is not None and bool(numbered)
+               and all((season, episode) < n for n in numbered))
+    neighbour = same[0]["watched_at"] if earlier else same[-1]["watched_at"]
+    placed = (_moment(neighbour) + (-BESIDE if earlier else BESIDE)
+              ).astimezone(timezone.utc).isoformat()
+    return placed if night_of(placed) == night_of(neighbour) else neighbour
 
 
 @app.post("/add")
@@ -622,6 +707,8 @@ def add():
         # storing fields that would render as nonsense on a film.
         season = episode = None
         episode_title = None
+    else:
+        watched_at = _beside_that_evening(title, watched_at, season, episode)
 
     event = {
         "watched_at": watched_at,
@@ -642,7 +729,8 @@ def add():
         "raw": None,
     }
 
-    if db.insert_event(event) is None:
+    new_id = db.insert_event(event)
+    if new_id is None:
         # Refusing silently would look like the form did nothing.
         log.info("duplicate manual entry ignored: %s", event["dedup_key"])
         return redirect(url_for(
@@ -656,6 +744,11 @@ def add():
         enrich.enrich_pending()
     except Exception:
         log.exception("enrichment failed; publishing anyway")
+    # After enrichment, so a show new to the log has an IMDb id to look up by.
+    if kind == "episode" and episode_title is None:
+        found = _episode_title_from_tmdb(title, season, episode)
+        if found:
+            db.update_details(new_id, season, episode, found)
     _republish()
     return redirect(url_for("index", notice=f"Added {title}."))
 
