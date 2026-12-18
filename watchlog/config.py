@@ -218,6 +218,17 @@ PLEX_SERVER_URL = _get("PLEX_SERVER_URL", "")
 # Push updates fire only on state change, so position has to be polled.
 APPLETV_POLL_SECONDS = 30
 
+# The Apple TV names the series, never the episode, so two episodes in one
+# evening have to be told apart by how they played (miniPRD 40).
+# A finish this soon after the show's last one is the same episode again --
+# resumed into its credits, or reconnected to -- not a new one. No episode is
+# this short.
+APPLETV_SAME_EPISODE_MINUTES = 15
+# Once an episode has been logged, the position falling back below this means
+# the next one has started: autoplay keeps the app and the title, so nothing
+# else marks the boundary.
+APPLETV_NEXT_EPISODE_BELOW = 0.25
+
 # A half-open connection -- what a router reboot or an Apple TV reboot leaves
 # behind -- has failed this listener twice, in two different ways:
 #

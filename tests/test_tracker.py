@@ -127,5 +127,115 @@ check("and Monday evening is not mistaken for it", recorded(MONDAY_EVENING))
 check("while a second play on Monday evening still is",
       not recorded("2027-01-12T03:40:00+00:00"))
 
+
+print("\nTwo episodes in one evening (miniPRD 40)")
+# The device names the series, never the episode. One week in December the
+# evening key threw away the second episode of two different evenings.
+
+t8 = Tracker()
+observe(t8, title="Night Owl", pos=2000)
+first = observe(t8, title="Night Owl", pos=2700)
+check("an episode watched across the line is seen to cross it",
+      first is not None and t8.crossed)
+check("autoplay into the next episode is nothing on its own",
+      observe(t8, title="Night Owl", pos=30) is None)
+second = observe(t8, title="Night Owl", pos=2700)
+check("...but the position falling back to the start begins a new episode",
+      second is not None and t8.crossed)
+check("the credits rolling on are still the same episode",
+      observe(t8, title="Night Owl", pos=2900) is None)
+
+t9 = Tracker()
+check("arriving after the line, as a restart does, logs without having seen it cross",
+      observe(t9, title="Night Owl", pos=2800) is not None and not t9.crossed)
+
+t10 = Tracker()
+observe(t10, title="Night Owl", pos=2200)          # resumed three quarters in
+check("finishing a half-watched episode counts as crossing",
+      observe(t10, title="Night Owl", pos=2700) is not None and t10.crossed)
+
+from datetime import datetime, timezone             # noqa: E402
+from types import SimpleNamespace                   # noqa: E402
+
+from watchlog import appletv                        # noqa: E402
+from watchlog.appletv import evening_key            # noqa: E402
+
+SHOW = "Paired Show"
+
+
+def finish(when, crossed, nth_expected):
+    event = Tracker._event(SHOW, "Apple TV")
+    event["watched_at"] = when
+    event["dedup_key"] = dedup_key(SHOW, when)
+    with db.connect() as conn:
+        key = evening_key(conn, event, crossed)
+    if key is not None:
+        event["dedup_key"] = key
+        db.insert_event(event)
+    return key == (None if nth_expected is None else dedup_key(SHOW, when, nth_expected))
+
+
+# A Wednesday in January, Eastern standard time.
+check("the evening's first finish keeps the key it always had",
+      finish("2027-01-14T04:35:57+00:00", True, 1))            # 11:35pm
+check("a second episode fifty minutes later is kept, numbered second",
+      finish("2027-01-14T05:27:28+00:00", True, 2))            # 12:27am
+check("a finish five minutes after that is the same episode again",
+      finish("2027-01-14T05:32:00+00:00", True, None))
+check("one the listener met already past the line is not counted again",
+      finish("2027-01-14T07:00:00+00:00", False, None))
+check("a third, seen to cross an hour later, is third",
+      finish("2027-01-14T06:40:00+00:00", True, 3))
+check("the next evening starts over at one",
+      finish("2027-01-15T03:00:00+00:00", True, 1))
+with db.connect() as conn:
+    conn.execute("UPDATE events SET hidden = 1 WHERE dedup_key = ?",
+                 (dedup_key(SHOW, "2027-01-15T03:00:00+00:00"),))
+check("a deleted finish still holds its number, so no key is used twice",
+      finish("2027-01-15T04:00:00+00:00", True, 2))
+
+# End to end through the listener, replaying Thursday 2026-12-17 from its log:
+# an episode resumed at 78% and finished at 11:16pm, a pause, then the season
+# finale from the start to 11:57pm. The second was thrown away; now it is kept.
+
+
+class Clock(datetime):
+    current = None
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.current
+
+
+real_datetime = appletv.datetime
+appletv.datetime = Clock
+collector = appletv.Collector()
+collector._schedule_publish = lambda: None
+app = SimpleNamespace(identifier=TV, name="TV")
+TOTAL = 3000
+
+
+def play(at, pos, state=DeviceState.Playing):
+    Clock.current = datetime.fromisoformat(at)
+    collector._handle(SimpleNamespace(title="Finale Show", position=pos,
+                                      total_time=TOTAL, device_state=state), app)
+
+
+try:
+    play("2026-12-18T04:09:44+00:00", 2340)                      # 11:09pm, 78%
+    play("2026-12-18T04:16:14+00:00", 2730)                      # 11:16pm, 91%
+    play("2026-12-18T04:17:30+00:00", None, DeviceState.Loading)
+    play("2026-12-18T04:18:14+00:00", 15)                        # the finale begins
+    play("2026-12-18T04:57:14+00:00", 2730)                      # 11:57pm, 91%
+    play("2026-12-18T05:01:00+00:00", 2950)                      # its credits
+finally:
+    appletv.datetime = real_datetime
+with db.connect() as conn:
+    kept = conn.execute("SELECT dedup_key FROM events WHERE title = 'Finale Show' "
+                        "ORDER BY watched_at").fetchall()
+check("both of Thursday's episodes are recorded, and the credits are not a third",
+      [r["dedup_key"] for r in kept]
+      == ["finale show|appletv|2026-12-17", "finale show|appletv|2026-12-17|2"])
+
 print(f"\n{'ALL PASS' if not failures else str(len(failures)) + ' FAILED: ' + ', '.join(failures)}")
 sys.exit(1 if failures else 0)

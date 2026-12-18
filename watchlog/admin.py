@@ -470,6 +470,13 @@ def edit():
     if episode_title is None:
         episode_title = _episode_title_from_tmdb(row["title"], season, episode)
     db.update_details(event_id, season, episode, episode_title, watched_at)
+    if season is not None and episode is not None:
+        # An Apple TV row has no numbers until now, so the lead-in check that
+        # runs when a row is written could not judge it then. Each episode of an
+        # evening is its own row since miniPRD 40, so a rewatched ending before
+        # the next episode arrives as one, and this is when it can be told.
+        with db.connect() as conn:
+            db.hide_lead_ins(conn, row["title"], watched_at or row["watched_at"])
     log.info("edited event %s: S%s E%s %r%s", event_id, season, episode,
              episode_title, f" moved to {watched_at[:10]}" if watched_at else "")
     _republish()
@@ -653,20 +660,31 @@ def _beside_that_evening(title, anchor, season, episode):
     number is lower than every numbered one there, and a minute after the last
     otherwise. Either way it joins their group, which orders episodes by number.
     If a minute would cross the cut, it takes the neighbour's time exactly.
-    With no entry of the show that evening, 9pm stands.
+
+    With no entry of the show that evening, 9pm stands, unless 9pm shares a
+    group with the show's late finish the evening before. In winter the cut
+    puts 11:30pm Sunday and 9pm Monday in one group, and the page printed a
+    Sunday and a Monday as a single line (miniPRD 40). Then the episode goes
+    to 11:30pm, or 12:30am, whichever groups apart from every other evening.
     """
     key = normalize(title)
     evening = local_night_of(anchor)
     with db.connect() as conn:
-        same = sorted(
-            (r for r in conn.execute(
-                "SELECT title, watched_at, season, episode FROM events "
-                "WHERE media_type = 'episode' AND hidden = 0")
-             if normalize(r["title"]) == key
-             and local_night_of(r["watched_at"]) == evening),
-            key=lambda r: _moment(r["watched_at"]),
-        )
+        show = [r for r in conn.execute(
+                    "SELECT title, watched_at, season, episode FROM events "
+                    "WHERE media_type = 'episode' AND hidden = 0")
+                if normalize(r["title"]) == key]
+    same = sorted((r for r in show if local_night_of(r["watched_at"]) == evening),
+                  key=lambda r: _moment(r["watched_at"]))
     if not same:
+        others = {night_of(r["watched_at"]) for r in show}
+        day = _moment(anchor).astimezone().date()
+        for moment in (_moment(anchor),
+                       datetime.combine(day, time(23, 30)).astimezone(),
+                       datetime.combine(day + timedelta(days=1), time(0, 30)).astimezone()):
+            placed = moment.astimezone(timezone.utc).isoformat()
+            if night_of(placed) not in others:
+                return placed
         return anchor
 
     numbered = [(r["season"], r["episode"]) for r in same

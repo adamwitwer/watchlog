@@ -10,10 +10,17 @@ the repo is public and the watch history is not.
 
 Run: python -m tests.test_review
 """
+import os
 import sys
 import tempfile
+import time
 from datetime import date
 from pathlib import Path
+
+# One case is about a finish after the winter cut, so the zone is pinned
+# rather than inherited from whatever machine runs this.
+os.environ["TZ"] = "America/New_York"
+time.tzset()
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -40,13 +47,12 @@ _n = 0
 
 
 def add(day, title, season=None, episode=None, kind="episode", source="plex",
-        imdb_id=None, year=None, standout=0, note=None, hidden=0):
-    """One event at 17:00 UTC, which is the same calendar date in every time
-    zone from UTC-12 to UTC+6, so the tests pass wherever they run."""
+        imdb_id=None, year=None, standout=0, note=None, hidden=0, at="17:00:00"):
+    """One event, by default at 17:00 UTC: midday on the day named."""
     global _n
     _n += 1
     db.insert_event({
-        "watched_at": f"{day}T17:00:00+00:00", "source": source,
+        "watched_at": f"{day}T{at}+00:00", "source": source,
         "service": "Apple TV" if source == "appletv" else "Plex",
         "media_type": kind, "title": title, "episode_title": f"Part {episode}",
         "year": year, "season": season, "episode": episode, "imdb_id": imdb_id,
@@ -59,6 +65,12 @@ def add(day, title, season=None, episode=None, kind="episode", source="plex",
 for day, ep in (("2026-06-10", 1), ("2026-06-10", 2), ("2026-06-11", 3), ("2026-06-11", 4)):
     add(day, "Quick Show", 1, ep, imdb_id="tt-quick")
 db.set_season_lengths("tt-quick", {1: 4})
+
+# Devoured, the last episode finished at 11:57pm. The winter cut files that
+# under the next night; the log prints the day it was watched, and so must this.
+add("2026-11-03", "Late Finish Show", 1, 1, imdb_id="tt-latefinish")
+add("2026-11-05", "Late Finish Show", 1, 2, imdb_id="tt-latefinish", at="04:57:00")
+db.set_season_lengths("tt-latefinish", {1: 2})
 
 # Weekly, never late: a week apart every time.
 for day, ep in (("2026-03-02", 1), ("2026-03-09", 2), ("2026-03-16", 3), ("2026-03-23", 4)):
@@ -108,17 +120,17 @@ DEC = date(2026, 12, 17)
 r = review.year_review(2026, today=DEC)
 
 print("counting the year")
-episodes_2026 = 4 + 4 + 4 + 1 + 1 + 5 + 3 + 1
+episodes_2026 = 4 + 2 + 4 + 4 + 1 + 1 + 5 + 3 + 1
 check("every episode watched in the year is counted, and none from either side",
       r["episodes"] == episodes_2026)
 check("shows are counted once each, however many seasons or nights",
-      r["shows"] == 8)
+      r["shows"] == 9)
 check("films are counted, and a deleted one is not", r["films"] == 2)
 check("nights are distinct evenings, not events",
       r["nights"] == len({"06-10", "06-11", "03-02", "03-09", "03-16", "03-23", "04-01",
                           "04-08", "04-15", "05-05", "01-03", "02-14", "07-01", "07-02",
                           "07-03", "07-04", "07-05", "12-05", "12-06", "12-08", "09-12",
-                          "02-20", "08-01"}))
+                          "02-20", "08-01", "11-03", "11-05"}))
 check("the days out of the year run to today while it is going",
       r["days"] == (DEC - date(2026, 1, 1)).days + 1)
 check("it says the year is not over", not r["complete"] and r["through"] == "December 17")
@@ -139,7 +151,10 @@ print("\nseasons")
 groups = dict(r["groups"])
 devoured = [s["title"] for s in groups.get("Devoured", [])]
 weekly = {s["title"]: s["line"] for s in groups.get("Week by week", [])}
-check("a season watched over two nights in a row is devoured", devoured == ["Quick Show"])
+check("a season watched over two nights in a row is devoured",
+      devoured == ["Quick Show", "Late Finish Show"])
+check("a season finished at 11:57pm ends on the day the log prints",
+      groups["Devoured"][1]["line"] == "2 episodes in 2 nights, November 3\u20134")
 check("...and says how", groups["Devoured"][0]["line"] == "4 episodes in 2 nights, June 10\u201311")
 check("a season a week apart every time never missed a week",
       weekly.get("Weekly Show") == "4 episodes, March \u00b7 never missed a week")
@@ -150,7 +165,7 @@ check("a season begun last year names the year it started in",
       == "3 episodes, December 2025 to January \u00b7 never missed a week")
 check("finished seasons are in the order they were finished",
       [s["title"] for s in r["finished"]] ==
-      ["Spanning Show", "Weekly Show", "Late Show", "Quick Show"])
+      ["Spanning Show", "Weekly Show", "Late Show", "Quick Show", "Late Finish Show"])
 check("a finished season carries its standouts",
       next(s for s in r["finished"] if s["title"] == "Weekly Show")["standouts"] == 1)
 

@@ -17,12 +17,14 @@ device is actually listening is asked separately, with a request it has to
 answer.
 
 The Apple TV reports no season or episode numbers, only the series name, so
-entries here group by show and night and carry no episode label.
+entries here carry no episode label until one is typed in. Each episode is
+still its own entry: the evening's second and third are told apart by how they
+played, not by what the device calls them (evening_key below).
 """
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pyatv
 from pyatv.const import DeviceState, FeatureName, FeatureState, Protocol
@@ -38,27 +40,73 @@ RECONNECT_MAX = 300
 PUBLISH_DEBOUNCE_SECONDS = 60
 
 
-def dedup_key(title, watched_at):
-    """One key per show per evening, since the Apple TV gives no episode numbers.
+def dedup_key(title, watched_at, nth=1):
+    """The show, the evening, and which of the evening's finishes this is.
 
     The evening is the local one, cut at 4am -- not night_of(), whose cutoff
     falls at 11pm in winter and once made a late Sunday and the following
     Monday the same night, dropping Monday's viewing as a duplicate.
+
+    The first finish keeps the plain show|appletv|evening shape every key had
+    before the count was added, so keys already in the log still match.
     """
-    return f"{normalize(title)}|appletv|{local_night_of(watched_at)}"
+    key = f"{normalize(title)}|appletv|{local_night_of(watched_at)}"
+    return key if nth == 1 else f"{key}|{nth}"
+
+
+def _moment(iso):
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
+def evening_key(conn, event, crossed):
+    """The key for one more finish of a show this evening, or None for a repeat.
+
+    The key used to be the show and the evening and nothing else, so the
+    evening's second episode was always thrown away as a duplicate of the first.
+    One week in December 2026 lost two of a season's ten that way (miniPRD 40).
+
+    The device cannot say which episode is playing, so a repeat is told from a
+    new episode by how it played. The evening's first finish is logged as it
+    always was. A later one counts only if the listener saw it cross the line
+    (`crossed`), rather than meeting it already past it, which is what a
+    restart or resuming into the credits looks like. It also has to come at
+    least APPLETV_SAME_EPISODE_MINUTES after the last one, which no episode is
+    short enough to beat.
+    """
+    first = dedup_key(event["title"], event["watched_at"])
+    earlier = conn.execute(
+        """SELECT watched_at FROM events
+            WHERE source = 'appletv' AND (dedup_key = ? OR dedup_key LIKE ?)""",
+        (first, first + "|%")).fetchall()
+    if not earlier:
+        return first
+    if not crossed:
+        return None
+    latest = max(_moment(r["watched_at"]) for r in earlier)
+    if _moment(event["watched_at"]) - latest < timedelta(
+            minutes=config.APPLETV_SAME_EPISODE_MINUTES):
+        return None
+    return dedup_key(event["title"], event["watched_at"], len(earlier) + 1)
 
 
 class Tracker:
     """Decides when a title has been watched.
 
-    One title is logged at most once per viewing session; the session resets
-    when the title or app changes, or playback goes idle.
+    One episode is logged at most once per viewing session; the session resets
+    when the title or app changes, or playback goes idle. The title is the
+    series, so an episode that autoplays into the next one changes neither: the
+    position falling back to the start is what says a new episode has begun.
     """
 
     def __init__(self):
         self.key = None
         self.logged = False
         self.peak = 0.0
+        # The lowest position seen this session. Below the threshold means the
+        # listener watched the episode cross it, rather than arriving after.
+        self.low = None
+        # Whether the episode just logged was seen to cross. evening_key() asks.
+        self.crossed = False
         # Diagnostic only, and deliberately not cleared by reset(): one line per
         # unrecognised app for the life of the process, not one every poll.
         self.unknown_apps = set()
@@ -73,6 +121,7 @@ class Tracker:
         self.key = None
         self.logged = False
         self.peak = 0.0
+        self.low = None
 
     def observe(self, app_id, app_name, title, position, total_time, state):
         service = config.APPLETV_APPS.get(app_id)
@@ -98,15 +147,23 @@ class Tracker:
             self.key = key
             log.info("now playing: %s (%s)", title, app_name)
 
-        if self.logged or not total_time or position is None:
+        if not total_time or position is None:
             return None
-
         percent = position / total_time
+
+        if self.logged:
+            if percent >= config.APPLETV_NEXT_EPISODE_BELOW:
+                return None
+            log.info("next episode: %s (%s)", title, app_name)
+            self.logged, self.peak, self.low = False, 0.0, None
+
         self.peak = max(self.peak, percent)
+        self.low = percent if self.low is None else min(self.low, percent)
         if percent < config.WATCHED_THRESHOLD:
             return None
 
         self.logged = True
+        self.crossed = self.low < config.WATCHED_THRESHOLD
         log.info("watched: %s at %.0f%%", title, percent * 100)
         return self._event(title, service)
 
@@ -127,8 +184,8 @@ class Tracker:
             "episode": None,
             "imdb_id": None,
             "tmdb_id": None,
-            # Keeps two plays on one evening together while letting the same
-            # show appear on consecutive evenings.
+            # The evening's first finish. The listener swaps in the key for a
+            # second or third one, which needs the database (evening_key).
             "dedup_key": dedup_key(title, watched_at),
             "hidden": 0,
             "raw": None,
@@ -253,10 +310,16 @@ class Collector:
         )
         if event is None:
             return
-        if db.insert_event(event) is None:
-            log.info("duplicate, ignored: %s", event["dedup_key"])
+        with db.connect() as conn:
+            key = evening_key(conn, event, self.tracker.crossed)
+        if key is None:
+            log.info("same episode again, ignored: %s", event["dedup_key"])
             return
-        log.info("recorded: %s", event["title"])
+        event["dedup_key"] = key
+        if db.insert_event(event) is None:
+            log.info("duplicate, ignored: %s", key)
+            return
+        log.info("recorded: %s (%s)", event["title"], key)
         self._schedule_publish()
 
     async def session(self):

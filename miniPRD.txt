@@ -830,3 +830,33 @@ RISKS AND OPEN QUESTIONS
     (REVIEW_FIRST_YEAR), since the log only reaches back to October 2025. It shares its
     palette, column and header with the log through templates/_base.css and
     _home.html.j2. The log rendered byte-identical before and after that split.
+
+40. Every Apple TV episode is its own entry. Found 2026-12-18, when one Apple TV+ show's
+    season (ten episodes) showed six on the page. The listener's log accounted for all
+    of it. Two episodes were heard reaching 90% and thrown away as `duplicate, ignored`,
+    because the key was the show and the evening and nothing else, so an evening's second
+    episode always matched its first. Two more were never heard, because they were
+    watched on a laptop, which no sensor sees. Those went in by hand, on a best-guess
+    night, which Adam said was fine.
+
+    The device names the series, never the episode, so episodes are told apart by how
+    they played. The evening's first finish keeps its old key. A later one gets
+    show|appletv|evening|n, but only if the listener saw it cross 90% rather than meeting
+    it already past (a restart or resuming into the credits), and only if it comes at
+    least 15 minutes after the last one (APPLETV_SAME_EPISODE_MINUTES). Within one
+    session, the position falling back below 25% after a logged finish starts a new
+    episode (APPLETV_NEXT_EPISODE_BELOW). Autoplay keeps the app and the title, so
+    nothing else marks the boundary. The tracker had been folding a whole next episode
+    into the one it already logged.
+
+    Two consequences, handled at the same time. A rewatched ending before the next
+    episode now arrives as a row of its own, so the lead-in check also runs when the
+    admin form gives a row its numbers, the first moment it can tell. And the 9pm anchor
+    for hand-added entries could land in the same group as the previous evening's late
+    finish: 11:30pm Sunday and 9pm Monday share a night_of() group in winter, and the
+    page printed both evenings as one line. With no entry of the show that evening, an
+    entry now goes at 9pm, 11:30pm or 12:30am, whichever groups apart from the show's
+    other evenings. Still the narrow fix; night_of() itself is unchanged.
+
+    The year in review's date ranges now come from the dates the log prints, not from
+    night_of(). A season finished at 11:57pm read as ending the next day.

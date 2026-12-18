@@ -17,7 +17,7 @@ A finished year is shown as it stood on December 31: events after it are not
 counted, and the seasons' status is worked out as of that day, so the page
 stops changing when the year does.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime
 
 from . import config, db, stats
@@ -65,8 +65,7 @@ def _days(first, last, year):
 
 def _finished_line(season, year):
     """How a finished season went, in a clause: the pace without the label."""
-    first = datetime.fromisoformat(season["first"]).date()
-    last = datetime.fromisoformat(season["last"]).date()
+    first, last = season["first_day"], season["last_day"]
     episodes = _count(season["episodes_watched"], "episode")
     if season["pace"] == "weekly":
         line = f"{episodes}, {_months(first, last, year)}"
@@ -143,8 +142,18 @@ def year_review(year, events=None, today=None):
     # --- seasons --------------------------------------------------------------
     seasons = [s for s in stats.show_seasons(events=through, today=as_of)
                if datetime.fromisoformat(s["last"]).date() >= date(year, 1, 1)]
+    # The dates a season ran between, as the log prints them: the local
+    # calendar day of each play. stats' first and last are night_of() nights,
+    # whose 11pm cut in winter put a season finished at 11:57pm one day later
+    # here than on the log.
+    days = defaultdict(list)
+    for r in through:
+        if r["media_type"] == "episode":
+            days[(normalize(r["title"]), r["season"])].append(_local(r["watched_at"]).date())
     for s in seasons:
         s["label"] = _season_label(s)
+        played = days[(normalize(s["title"]), s["season"])]
+        s["first_day"], s["last_day"] = min(played), max(played)
     finished = sorted((s for s in seasons if s["status"] == "finished"),
                       key=lambda s: s["last"])
     for s in finished:

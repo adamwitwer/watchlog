@@ -26,6 +26,11 @@ web host. The only public surface is that flat file.
   Plex-on-the-Apple-TV being counted twice. The listener names every app it skips in its
   own log, so `journalctl -u watchlog-appletv | grep "ignoring app"` is the list of real
   bundle ids to allowlist from.
+  The device names the series, never the episode, so the listener tells an evening's
+  episodes apart by how they played: each one it watches reach 90% is its own entry,
+  unless it finishes within 15 minutes of the last or was already past 90% when the
+  listener first saw it. Those are the same episode again. Entries arrive without numbers;
+  typing one in on the admin page fills in the title.
 - **By hand** — the admin page can create a whole entry for anything no sensor reaches.
   Netflix above all: it reports no metadata at all from the Apple TV, so it is typed or it
   is nothing. Manual entries are stored with `source = manual` and the same dedup key
@@ -293,6 +298,10 @@ silent when idle. Most of them have failed silently at least once.
   next got the same key 22 hours apart, inside the 48-hour window, and the second was
   logged as `duplicate, ignored`. The key now uses `local_night_of()`. A dropped viewing
   shows up only in the listener's log, so check there first when a whole evening is missing.
+  The same key also kept only the first episode of any evening: in December 2026 two of
+  one season's ten were heard and thrown away as `duplicate, ignored`. Each finish now
+  gets its own key (`show|appletv|evening|2` for the evening's second), and a repeat of the
+  same episode is logged as `same episode again, ignored` instead.
 - **Publishing** can fail on its own. Three of `push()`'s four callers catch the
   exception and carry on — only reconcile lets it propagate — so a web host that had
   stopped accepting the file would leave everything on the Pi looking perfect while the

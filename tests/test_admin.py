@@ -301,6 +301,47 @@ lone = moment(rows("Lone Show")[0]["watched_at"]).astimezone()
 check("with nothing of the show that evening, 9pm stands",
       (lone.hour, lone.minute) == (21, 0) and str(lone.date()) == "2025-12-09")
 
+# The evening before, finished late. In winter 11:30pm Sunday and 9pm Monday
+# share a group, and the page printed both evenings as one line.
+SUNDAY_LATE = (datetime(2025, 12, 14, 23, 30).astimezone()
+               .astimezone(timezone.utc).isoformat())
+device_row("Laptop Show", SUNDAY_LATE, "tt-laptop")
+client.post("/add", data={"title": "Laptop Show", "service": "Apple TV",
+                          "date": "2025-12-15", "media_type": "episode",
+                          "season": "1", "episode": "5"})
+monday = next(r for r in rows("Laptop Show") if r["source"] == "manual")
+check("an episode added the evening after a late finish groups apart from it",
+      night_of(monday["watched_at"]) != night_of(SUNDAY_LATE))
+check("...and still belongs to the evening that was typed in",
+      str(local_night_of(monday["watched_at"])) == "2025-12-15")
+
+# Every episode of an Apple TV evening is its own row now, so a rewatched
+# ending before the next episode arrives as one. It can only be recognised once
+# its numbers are typed in.
+db.insert_event({
+    "watched_at": "2025-11-01T20:00:00+00:00", "source": "plex", "service": "Plex",
+    "media_type": "episode", "title": "Rerun Show", "episode_title": "Three",
+    "year": 2025, "season": 1, "episode": 3, "imdb_id": "tt-rerun",
+    "dedup_key": "rerun show|episode|1|3", "hidden": 0, "raw": None,
+})
+LEAD_DAY = datetime(2025, 11, 8, 21, 0).astimezone()
+lead = device_row("Rerun Show", LEAD_DAY.astimezone(timezone.utc).isoformat(), "tt-rerun")
+new = db.insert_event({
+    "watched_at": (LEAD_DAY.replace(minute=50)).astimezone(timezone.utc).isoformat(),
+    "source": "appletv", "service": "Apple TV", "media_type": "episode",
+    "title": "Rerun Show", "episode_title": None, "year": None, "season": None,
+    "episode": None, "imdb_id": "tt-rerun", "tmdb_id": None, "hidden": 0, "raw": None,
+    "dedup_key": "rerun show|appletv|2025-11-08|2",
+})
+client.post("/edit", data={"id": lead, "season": "1", "episode": "3",
+                           "episode_title": "Three"})
+check("a repeat is left alone while the episode after it has no number",
+      not event(lead)["hidden"])
+client.post("/edit", data={"id": new, "season": "1", "episode": "4",
+                           "episode_title": "Four"})
+check("numbering the new episode hides the rewatched ending that led into it",
+      event(lead)["hidden"] and not event(new)["hidden"])
+
 
 # --- health ----------------------------------------------------------------
 # Four moving parts, every one of them silent when it is working. These lines
