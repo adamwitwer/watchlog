@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup, escape
 
-from . import config, db, stats
+from . import config, db, review, stats
 from .grouping import group
 
 log = logging.getLogger("watchlog.render")
@@ -190,6 +190,13 @@ def build_html():
         entry["rail_tick"] = entry["month_start"] or (index - 1) % step == 0
         previous_month = month
 
+    years = review.review_years()
+    template = _env().get_template("watchlog.html.j2")
+    return template.render(entries=entries, generated_at=_generated(),
+                           review_year=years[-1] if years else None), len(entries)
+
+
+def _env():
     env = Environment(
         loader=FileSystemLoader(TEMPLATES),
         autoescape=select_autoescape(["html", "j2"]),
@@ -197,13 +204,28 @@ def build_html():
         lstrip_blocks=True,
     )
     env.filters["emphasis"] = emphasis
-    template = env.get_template("watchlog.html.j2")
-    generated = datetime.now(timezone.utc).astimezone().strftime("%B %-d, %Y at %-I:%M %p")
-    return template.render(entries=entries, generated_at=generated), len(entries)
+    return env
+
+
+def _generated():
+    return datetime.now(timezone.utc).astimezone().strftime("%B %-d, %Y at %-I:%M %p")
+
+
+def review_path(year):
+    """Where a year's page is written: a folder of its own, so it is served at
+    /watchlog/<year>/ rather than at a filename."""
+    return config.OUT_PATH.parent / str(year) / "index.html"
+
+
+def build_review(year):
+    """One year's page, from the same visible events the log is built from."""
+    template = _env().get_template("review.html.j2")
+    return template.render(r=review.year_review(year), generated_at=_generated())
 
 
 def write_output():
-    """Write both files. Every caller wants both, so neither is optional.
+    """Write the page, the feed and the year pages. Every caller wants all of
+    them, so none is optional.
 
     Named for what it does rather than for the page alone: a `write_page` that
     quietly also wrote a JSON feed would be the kind of thing you only discover
@@ -217,6 +239,13 @@ def write_output():
     config.JSON_PATH.write_text(feed, encoding="utf-8")
     log.info("rendered %d entries to %s and %s",
              count, config.OUT_PATH, config.JSON_PATH)
+    # Every publish rewrites the year pages too: an edit or a delete in the
+    # admin should reach the review the same way it reaches the log.
+    for year in review.review_years():
+        path = review_path(year)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(build_review(year), encoding="utf-8")
+        log.info("rendered the %d review to %s", year, path)
     return config.OUT_PATH
 
 

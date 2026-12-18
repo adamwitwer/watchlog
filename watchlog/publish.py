@@ -7,7 +7,7 @@ import logging
 import subprocess
 from datetime import datetime, timezone
 
-from . import config, db
+from . import config, db, review
 
 log = logging.getLogger("watchlog.publish")
 
@@ -71,6 +71,13 @@ def _push(local_path=None):
     htaccess = config.ROOT / "web" / ".htaccess"
     if htaccess.exists():
         transfers.append((htaccess, ".htaccess"))
+    # Each year in review is a folder, out/2026/index.html. Sent as the folder
+    # (no trailing slash, to the remote directory) so rsync creates it on the
+    # host the first time; the .htaccess above already covers it.
+    for year in review.review_years():
+        folder = config.OUT_PATH.parent / str(year)
+        if folder.is_dir():
+            transfers.append((folder, ""))
 
     for source, remote_name in transfers:
         command = [

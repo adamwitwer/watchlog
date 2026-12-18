@@ -76,6 +76,12 @@ WATCHING_WITHIN_DAYS = 21
 # change as episodes are announced, so rows are re-read after this long.
 SEASONS_REFRESH_DAYS = 7
 
+# The year in review: a page per year at /watchlog/<year>/. 2025 is left out
+# because the log only reaches back to October of it. A year's page appears in
+# its last month, so on January 1 there is no review of nine days.
+REVIEW_FIRST_YEAR = 2026
+REVIEW_OPENS_MONTH = 12
+
 # Plex records a second view when an episode is finished in a later session,
 # so the same episode arrives twice, typically 8-23 hours apart. Four hours was
 # too narrow to catch that. Genuine rewatches inside two days are rare; the

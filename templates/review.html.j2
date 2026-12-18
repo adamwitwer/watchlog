@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ r.year }} in the Watchlog — Adam Witwer</title>
+<meta name="description" content="A year of what Adam Witwer watched, from the Watchlog.">
+<link rel="icon" href="/assets/si.png">
+<style>
+  {% include "_base.css" +%}
+
+  /* The bars are the accent, one step deeper in the dark: the accent itself is
+     too light to sit in the band a filled mark needs there (it is tuned for
+     text and hairlines). Checked with the dataviz validator, both modes. */
+  :root { --bar: #c2762a; }
+  @media (prefers-color-scheme: dark) { :root { --bar: #d8892a; } }
+
+  .crumb {
+    display: inline-block;
+    margin-bottom: 0.4rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-decoration: none;
+  }
+  .crumb:hover { color: var(--accent); }
+
+  h1.year {
+    font-size: clamp(3.4rem, 15vw, 5.75rem);
+    letter-spacing: -0.045em;
+    line-height: 1;
+    margin: 0 0 0.9rem;
+  }
+
+  /* --- the year in four numbers ------------------------------------------ */
+  .figures {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+    margin: 0;
+  }
+  @media (max-width: 30rem) {
+    .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.4rem; }
+  }
+  /* The label comes first in the markup, as a dt must, and second on screen. */
+  .figure { margin: 0; display: flex; flex-direction: column-reverse; }
+  .figure dd { margin: 0; }
+  .figure .n {
+    display: block;
+    font-size: clamp(2rem, 8vw, 2.7rem);
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+  }
+  .figure .l {
+    display: block;
+    margin-top: 0.3rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* --- by month ------------------------------------------------------------
+     One series, so one color and no legend; the busiest month carries its
+     number on the cap and every bar has it on hover. The table underneath is
+     the same twelve numbers for anyone who would rather read them. */
+  .months { margin: clamp(2.5rem, 7vw, 3.25rem) 0 0; }
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 6.5rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .col {
+    flex: 1 1 0;
+    height: 100%;
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .bar {
+    width: min(24px, 70%);
+    min-height: 2px;
+    background: var(--bar);
+    border-radius: 4px 4px 0 0;
+  }
+  .col.zero .bar { display: none; }
+  .cap, .tip {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--fg);
+  }
+  .cap { font-weight: 600; }
+  .tip {
+    padding: 0.2rem 0.45rem;
+    border-radius: 4px;
+    background: var(--fg);
+    color: var(--bg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s ease;
+    z-index: 2;
+  }
+  .col:hover .tip { opacity: 1; }
+  .col:hover .cap { opacity: 0; }
+  .axis {
+    display: flex;
+    gap: 2px;
+    margin-top: 0.4rem;
+  }
+  .axis span {
+    flex: 1 1 0;
+    text-align: center;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .months figcaption, .months summary {
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .months figcaption {
+    margin-top: 0.9rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+  }
+  .months details { text-align: right; }
+  .months table { margin-left: auto; }
+  .months summary { cursor: pointer; list-style: none; }
+  .months summary::-webkit-details-marker { display: none; }
+  .months summary:hover { color: var(--accent); }
+  .months table {
+    margin-top: 0.6rem;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .months td, .months th { padding: 0.1rem 1.2rem 0.1rem 0; text-align: left; font-weight: 400; }
+  .months td { text-align: right; color: var(--fg); }
+
+  /* --- a few facts --------------------------------------------------------- */
+  .facts { margin: clamp(2rem, 6vw, 2.75rem) 0 0; }
+  .facts div { padding: 0.55rem 0; border-top: 1px solid var(--rule); }
+  .facts dt {
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .facts dd { margin: 0.1rem 0 0; font-size: 1.02rem; }
+
+  /* --- sections ------------------------------------------------------------ */
+  section { margin-top: clamp(3.25rem, 10vw, 4.75rem); }
+  h2 {
+    margin: 0;
+    padding-bottom: 0.55rem;
+    border-bottom: 2px solid var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+  h2 .tally { font-weight: 400; font-variant-numeric: tabular-nums; }
+  h3 {
+    margin: 1.6rem 0 0;
+    font-size: 0.66rem;
+    font-weight: 400;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  ul { list-style: none; margin: 0; padding: 0; }
+  ul li { padding: 0.95rem 0; border-top: 1px solid var(--rule); }
+  h2 + ul > li:first-child, h3 + ul > li:first-child { border-top: 0; }
+  h3 + ul { margin-top: 0.2rem; border-top: 1px solid var(--rule); }
+
+  .name {
+    position: relative;
+    margin: 0;
+    font-size: clamp(1.15rem, 3.6vw, 1.35rem);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+  }
+  .name a, .title a {
+    color: inherit;
+    text-decoration: none;
+    background-image: linear-gradient(var(--accent), var(--accent));
+    background-repeat: no-repeat;
+    background-position: 0 100%;
+    background-size: 0% 1.5px;
+    transition: background-size 0.25s ease, color 0.2s ease;
+  }
+  .name a:hover, .title a:hover { color: var(--accent); background-size: 100% 1.5px; }
+  .name .season, .title .detail { font-weight: 400; color: var(--muted); letter-spacing: 0; }
+  .line { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.92rem; }
+
+  .star { color: var(--accent); margin-left: 0.3rem; font-weight: 400; }
+  .star svg { width: 0.62em; height: 0.62em; fill: currentColor; vertical-align: 0.12em; }
+  .sr {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+
+  /* The standouts, set the way the log sets them. */
+  .standouts li { padding: clamp(1.2rem, 3.5vw, 1.6rem) 0; }
+  .title {
+    margin: 0;
+    font-size: clamp(1.35rem, 4.6vw, 1.8rem);
+    font-weight: 600;
+    letter-spacing: -0.022em;
+    line-height: 1.2;
+  }
+  .title .detail { font-size: clamp(1rem, 3vw, 1.1rem); }
+  .epname { margin: 0.3rem 0 0; color: var(--muted); font-size: clamp(0.95rem, 2.6vw, 1.05rem); }
+  .standout-note {
+    margin: 0.55rem 0 0;
+    padding-left: 0.8rem;
+    border-left: 2px solid var(--accent);
+    color: var(--muted);
+    font-size: 0.93rem;
+    line-height: 1.45;
+    max-width: 32rem;
+  }
+  .standout-note strong { font-weight: 600; color: var(--fg); }
+  .when {
+    margin-top: 0.45rem;
+    font-size: 0.72rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Films and the also-watched: lighter rows, one line each. */
+  .compact li {
+    padding: 0.6rem 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+  }
+  .compact .name { font-size: clamp(1.02rem, 3.2vw, 1.12rem); }
+  .compact .side {
+    flex: 0 0 auto;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .compact .yr { font-weight: 400; color: var(--muted); }
+
+  footer {
+    margin-top: 4rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  footer a { color: var(--muted); }
+  footer a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  {% macro star() -%}
+    <span class="star"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0 7.35 4.65 12 6 7.35 7.35 6 12 4.65 7.35 0 6 4.65 4.65Z"/></svg><span class="sr"> (a standout)</span></span>
+  {%- endmacro %}
+  {% macro titled(name, imdb_id) -%}
+    {% if imdb_id %}<a href="https://www.imdb.com/title/{{ imdb_id }}/">{{ name }}</a>{% else %}{{ name }}{% endif %}
+  {%- endmacro %}
+
+  <header>
+    {% include "_home.html.j2" +%}
+    <div><a class="crumb" href="../">Watchlog &middot; the year in review</a></div>
+    <h1 class="year">{{ r.year }}</h1>
+    <p class="blurb">
+      {% if r.complete %}Everything the log saw in {{ r.year }}.{% else %}The year so far, through {{ r.through }}.{% endif %}
+      {% if r.apple_tv_from %}
+      Plex all year, the Apple TV from {{ r.apple_tv_from }} on, and anything else typed in by hand.
+      {% else %}
+      Logged from Plex and the Apple TV, and typed in by hand where neither can see.
+      {% endif %}
+    </p>
+  </header>
+
+  <dl class="figures">
+    <div class="figure"><dt class="l">Episodes</dt><dd class="n">{{ r.episodes }}</dd></div>
+    <div class="figure"><dt class="l">Shows</dt><dd class="n">{{ r.shows }}</dd></div>
+    <div class="figure"><dt class="l">Films</dt><dd class="n">{{ r.films }}</dd></div>
+    <div class="figure"><dt class="l">Nights, of {{ r.days }}</dt><dd class="n">{{ r.nights }}</dd></div>
+  </dl>
+
+  <figure class="months">
+    <div class="bars" aria-hidden="true">
+      {% for m in r.months %}
+      <div class="col{% if not m.count %} zero{% endif %}">
+        <span class="bar" style="height: {{ '%.1f' % (m.share * 100) }}%"></span>
+        {% if m.peak %}<span class="cap" style="bottom: calc({{ '%.1f' % (m.share * 100) }}% + 0.25rem)">{{ m.count }}</span>{% endif %}
+        <span class="tip" style="bottom: calc({{ '%.1f' % (m.share * 100) }}% + 0.25rem)">{{ m.name }} &middot; {{ m.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="axis" aria-hidden="true">
+      {% for m in r.months %}<span>{{ m.initial }}</span>{% endfor %}
+    </div>
+    <figcaption>
+      <span>Episodes and films, by month</span>
+      <details>
+        <summary>As numbers</summary>
+        <table>
+          {% for m in r.months %}
+          <tr><th scope="row">{{ m.name }}</th><td>{{ m.count }}</td></tr>
+          {% endfor %}
+        </table>
+      </details>
+    </figcaption>
+  </figure>
+
+  <dl class="facts">
+    {% if r.busiest %}
+    <div><dt>Busiest month</dt><dd>{{ r.busiest.name }}, {{ r.busiest.count }} episodes and films</dd></div>
+    {% endif %}
+    {% if r.biggest_night %}
+    <div><dt>Biggest night</dt><dd>{{ r.biggest_night.count }} episodes of {{ r.biggest_night.title }}, {{ r.biggest_night.date }}</dd></div>
+    {% endif %}
+    {% if r.run %}
+    <div><dt>Longest run</dt><dd>{{ r.run.length }} nights in a row, {{ r.run.dates }}</dd></div>
+    {% endif %}
+  </dl>
+
+  {% if r.standouts %}
+  <section>
+    <h2><span>Standouts</span><span class="tally">{{ r.standouts|length }}</span></h2>
+    <ul class="standouts">
+      {% for s in r.standouts %}
+      <li>
+        <p class="title">{{ titled(s.title, s.imdb_id) }}{% if s.detail %} <span class="detail">{{ s.detail }}</span>{% endif %}</p>
+        {% if s.episode_title %}<p class="epname">{{ s.episode_title }}</p>{% endif %}
+        {% if s.note %}<p class="standout-note">{{ s.note|emphasis }}</p>{% endif %}
+        <div class="when">{{ s.date }}</div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if r.finished %}
+  <section>
+    <h2><span>Seasons finished</span><span class="tally">{{ r.finished|length }}</span></h2>
+    {% for heading, items in r.groups %}
+    <h3>{{ heading }}</h3>
+    <ul>
+      {% for s in items %}
+      <li>
+        <p class="name">{{ titled(s.title, s.imdb_id) }}{% if s.label %} <span class="season">{{ s.label }}</span>{% endif %}{% for _ in range(s.standouts) %}{{ star() }}{% endfor %}</p>
+        <p class="line">{{ s.line }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if r.going %}
+  <section>
+    <h2><span>{% if r.complete %}Carried into {{ r.year + 1 }}{% else %}Still going{% endif %}</span><span class="tally">{{ r.going|length }}</span></h2>
+    <ul>
+      {% for s in r.going %}
+      <li>
+        <p class="name">{{ titled(s.title, s.imdb_id) }} <span class="season">{{ s.label }}</span>{% for _ in range(s.standouts) %}{{ star() }}{% endfor %}</p>
+        <p class="line">{{ s.line }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if r.film_list %}
+  <section>
+    <h2><span>Films</span><span class="tally">{{ r.film_list|length }}</span></h2>
+    <ul class="compact">
+      {% for f in r.film_list %}
+      <li>
+        <p class="name">{{ titled(f.title, f.imdb_id) }}{% if f.year %} <span class="yr">{{ f.year }}</span>{% endif %}{% if f.standout %}{{ star() }}{% endif %}</p>
+        <span class="side">{{ f.date }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if r.also %}
+  <section>
+    <h2><span>Also watched</span><span class="tally">{{ r.also|length }}</span></h2>
+    <ul class="compact">
+      {% for s in r.also %}
+      <li>
+        <p class="name">{{ titled(s.title, s.imdb_id) }}{% if s.label %} <span class="yr">{{ s.label }}</span>{% endif %}{% for _ in range(s.standouts) %}{{ star() }}{% endfor %}</p>
+        <span class="side">{{ s.line }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <footer>
+    Updated {{ generated_at }} ·
+    <a href="../">the log</a> ·
+    <a href="https://github.com/adamwitwer/watchlog">source</a> ·
+    <a href="/">adamwitwer.com</a>
+  </footer>
+
+</div>
+</body>
+</html>

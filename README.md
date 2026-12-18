@@ -193,6 +193,34 @@ single score would quietly pick one.
 The thresholds are all judgement calls rather than facts, so they live in `config.py`
 where they can be argued with.
 
+### The year in review
+
+A page per year at `/watchlog/<year>/`, built by `review.py` from the same visible events
+and the same season arithmetic as the feed. It is rewritten on every publish, like the log,
+and the log links to it under its blurb. It opens in the year's last month
+(`REVIEW_OPENS_MONTH`), so January 1 does not bring a review of nine days. 2025 has none,
+because the log only reaches back to October of it (`REVIEW_FIRST_YEAR`).
+
+It holds four numbers (episodes, shows, films, nights out of the days so far), the year by
+month, the busiest month, the biggest single night and the longest run of nights in a
+row. Then the standouts with their notes, the seasons finished (grouped as devoured, week
+by week, or on and off, with "never missed a week" where the largest gap says so), the
+seasons still going, the films in the order they were watched, and everything else under
+"also watched".
+
+**It never says abandoned.** stats' `abandoned` is right about most seasons and wrong about
+the ones a public page cannot afford. A season TMDb has no length for reads as walked out
+on, and so does one watched mostly where no sensor could see. In 2026 that put a season
+with a standout in it on the abandoned list. Those seasons go under "also watched" with an
+episode count and no verdict.
+
+**A finished year stands still.** Events after December 31 are not counted, and the
+seasons' status is worked out as of that day. A season quiet since mid-December is "carried
+into" the next year rather than abandoned because it is March when someone looks.
+
+The bars use the accent in light mode and one step deeper in dark. The dark accent is
+tuned for text and hairlines and is too light for a filled mark there.
+
 ### The admin page
 
 Private to the LAN and the Tailnet, 404s without its token, never exposed to the

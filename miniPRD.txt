@@ -808,3 +808,25 @@ RISKS AND OPEN QUESTIONS
     and it is looked up from TMDb, by the IMDb id any row of the show carries. Plex rows
     always arrive with titles, so in practice this is the Apple TV and hand-typed
     entries. A lookup that fails leaves the field empty, as before.
+
+39. The year in review. "Year-end stats" had been on the later-if-ever list since the
+    first draft. Offered on 2026-12-17 with two weeks of the year left, and Adam took it.
+    A page per year at /watchlog/<year>/, rendered with the log on every publish, and
+    linked from the log's header once it exists.
+
+    Most of it was already computed: stats.show_seasons gives pace and status for every
+    season, and the standouts carry their notes. What is new is choosing what to say in
+    public. Running it on the real year first showed that the "abandoned" status could
+    not be printed. A season with no TMDb length reads as abandoned whatever happened,
+    and so does one watched mostly off-sensor: 2026 had a season with a standout in it on
+    that list. So the page says finished, still going, or nothing. Every other season is
+    listed under "also watched" with an episode count and no verdict.
+
+    A finished year is computed as of December 31, events after it excluded, so the page
+    stops changing when the year does. A season quiet since mid-December reads as carried
+    into the next year, not abandoned because it is now March.
+
+    The page opens in December (REVIEW_OPENS_MONTH) and starts at 2026
+    (REVIEW_FIRST_YEAR), since the log only reaches back to October 2025. It shares its
+    palette, column and header with the log through templates/_base.css and
+    _home.html.j2. The log rendered byte-identical before and after that split.
